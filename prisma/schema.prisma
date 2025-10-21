@@ -1,0 +1,187 @@
+// Prisma Schema for Sora2 Marketing Video Agent
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  name          String?
+
+  // VIP Status
+  isVIP         Boolean   @default(false)
+  vipExpiredAt  DateTime?
+  vipTier       String?   @default("FREE") // FREE, BASIC, PRO, ENTERPRISE
+
+  // Credits & Limits
+  credits       Int       @default(0)
+  usageCount    Int       @default(0) // Total videos generated
+  monthlyUsage  Int       @default(0) // Monthly counter
+  lastResetAt   DateTime  @default(now())
+
+  // Relations
+  products      Product[]
+  videos        Video[]
+  payments      Payment[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([email])
+}
+
+model Product {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Product Info
+  url             String
+  platform        String   // AMAZON, SHOPIFY
+  title           String
+  description     String   @db.Text
+  price           String?
+  currency        String?
+  images          String[] // Array of image URLs
+  category        String?
+
+  // Parsed Data
+  rawData         Json?
+
+  // Relations
+  scripts         Script[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Script {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  // Script Content
+  title         String
+  prompt        String   @db.Text
+  description   String?  @db.Text
+  duration      Int      @default(5) // seconds
+  style         String?  // cinematic, product-showcase, lifestyle, etc.
+
+  // Relations
+  videos        Video[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([productId])
+}
+
+model Video {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scriptId        String
+  script          Script   @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+
+  // Video Status
+  status          String   @default("PENDING") // PENDING, GENERATING, PROCESSING, COMPLETED, FAILED
+
+  // Sora2 API Info
+  sora2JobId      String?  @unique
+  sora2Response   Json?
+
+  // Video Files
+  originalUrl     String?  // High-res, no watermark (for VIP)
+  previewUrl      String?  // Low-res with watermark (for everyone)
+  thumbnailUrl    String?
+
+  // Video Metadata
+  duration        Float?
+  width           Int?
+  height          Int?
+  fileSize        Int?     // in bytes
+
+  // Error Info
+  errorMessage    String?  @db.Text
+  retryCount      Int      @default(0)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  completedAt     DateTime?
+
+  @@index([userId])
+  @@index([scriptId])
+  @@index([status])
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Payment Info
+  stripePaymentId String?  @unique
+  amount          Float
+  currency        String   @default("USD")
+  status          String   // PENDING, SUCCEEDED, FAILED, REFUNDED
+
+  // Product Info
+  planType        String   // BASIC, PRO, ENTERPRISE, CREDITS
+  creditsAmount   Int?     // If buying credits
+  vipDuration     Int?     // Days of VIP
+
+  // Metadata
+  metadata        Json?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model VIPPlan {
+  id              String   @id @default(cuid())
+
+  name            String   @unique // BASIC, PRO, ENTERPRISE
+  displayName     String
+  description     String?  @db.Text
+
+  // Pricing
+  price           Float
+  currency        String   @default("USD")
+
+  // Limits
+  monthlyLimit    Int      // Videos per month
+  credits         Int      @default(0) // Initial credits
+  maxScriptsPerProduct Int @default(5)
+
+  // Features
+  features        Json     // Array of feature strings
+
+  // Status
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SystemConfig {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  value           String   @db.Text
+  description     String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
